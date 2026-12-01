@@ -27,7 +27,8 @@ from playwright.sync_api import sync_playwright
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.path.join(ROOT, "docs")
 VIEWS = {"m": {"width": 390, "height": 844}, "pc": {"width": 1280, "height": 840}}
-CARD_BANNED = ["추정", "낙찰", "게시", "공고번호", "나라장터", "R26BK", "정정공고", "재등록", "담당"]
+# '나라장터'는 3단계(C-3, 시안 t_20de06cf S-3)부터 카드 오른쪽 위 출처 라벨로 표시하므로 금지어에서 뺀다.
+CARD_BANNED = ["추정", "낙찰", "게시", "공고번호", "R26BK", "정정공고", "재등록", "담당"]
 BUILTIN_TOPICS = ["ISP·ISMP·컨설팅", "AI·데이터", "회계·세무자문", "연구용역", "감리", "구축·개발",
                   "유지보수", "운영·위탁", "회선·인프라", "기타"]
 

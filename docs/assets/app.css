@@ -68,7 +68,7 @@ a{color:inherit;text-decoration:none}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* ── 숫자 고정폭(T2): 금액·D-day·건수·일시·갱신 시각·공고번호. 제목(.b2·.dt-t)은 제외 ── */
-.num,.bd,.chips,.dd,.xa-dt,.xa-mm,.xa-l1c,.xa-st,.lr-right,.lr-contents .og,.xa-co .tx span,.xa-sum,.xa-ms,.xa-or,.kv>b,.hist,.opt .tx span,.a-hint,.st,.sheet p.s{
+.num,.bd,.chips,.seg,.dd,.xa-dt,.xa-mm,.xa-l1c,.xa-st,.lr-right,.lr-contents .og,.xa-co .tx span,.xa-sum,.xa-ms,.xa-or,.kv>b,.hist,.opt .tx span,.a-hint,.st,.sheet p.s{
  font-variant-numeric:tabular-nums;font-feature-settings:"liga" 0,"calt" 0,"tnum" 1}
 
 /* ── 배지(시안 A-compact) ── */
@@ -199,7 +199,7 @@ s.cx{color:var(--color-text-tertiary);text-decoration-thickness:1.5px}
  padding:12px var(--px) 34px;max-height:90vh;overflow-y:auto;overscroll-behavior:contain}
 .sheet.dt{padding-bottom:0}
 .sheet .hd{width:36px;height:4px;border-radius:9999px;background:var(--color-handle);margin:0 auto 18px}
-.sheet .x{display:none}
+.sheet>.x{display:none}
 .sheet:focus,.sheet:focus-visible{outline:0;box-shadow:none}
 .dt-h{display:flex;gap:6px;align-items:center}
 .dt-h .tp{font-size:var(--t7);color:var(--color-text-tertiary);font-weight:600}
@@ -286,8 +286,41 @@ s.cx{color:var(--color-text-tertiary);text-decoration-thickness:1.5px}
  .sheet{--px:28px;left:50%;right:auto;bottom:auto;top:50%;transform:translate(-50%,-50%);width:460px;max-width:none;border-radius:28px;padding:28px var(--px) 24px;max-height:calc(100vh - 48px);z-index:var(--z-modal)}
  .sheet.dt{padding-bottom:0}
  .sheet .hd{display:none}
- .sheet .x{position:absolute;right:16px;top:16px;width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--color-text-secondary)}
+ .sheet>.x{position:absolute;right:16px;top:16px;width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--color-text-secondary)}
  .sheet.pick{width:400px}
  .cta{padding-bottom:24px}
  .fn{padding:40px 0 0}
+}
+
+/* ══ 3단계 C-3(시안 t_20de06cf, 설계서 §7) — EY 최상위 필터 · 출처 라벨/칩 · 업권 묶음 · 상세 판정 상자. var()만 사용(새 HEX·rgba 0) ══ */
+.ey-bar{padding:2px 16px 10px}
+.seg{display:flex;gap:4px;height:48px;padding:4px;border-radius:16px;background:var(--color-bg-card)}
+.seg>.sg{flex:1 1 0;min-width:0;border-radius:12px;font-size:var(--t6);font-weight:700;color:var(--color-text-secondary);display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.seg>.sg.on{background:var(--color-bg-inverse);color:var(--color-text-inverse)}
+.seg>.sg i{font-style:normal;font-weight:500;font-size:var(--c1)}
+.ey-note{display:flex;gap:4px;align-items:center;margin:8px 4px 0;font-size:var(--c1);line-height:1.5;color:var(--color-text-secondary)}
+.ey-note>span:last-child{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ey-note .ms{font-size:var(--t6);flex:none;color:var(--color-text-tertiary)}
+/* 카드 첫 줄 오른쪽: [EY 비대상] 출처 — 높이 18px(첫 줄 line-height와 같음) */
+.lr.xa-bid{grid-template-areas:"og og og sl" "tt tt tt tt" "bd dl . am"}
+.xa-bid .xa-sl{grid-area:sl;justify-self:end;display:flex;align-items:center;gap:6px;margin-left:8px;height:18px}
+.xa-sl>span{display:inline-flex;align-items:center;height:18px;font-size:var(--c2);font-weight:700;line-height:1;white-space:nowrap}
+.xa-sl>.src{color:var(--color-text-tertiary);font-weight:600}
+.xa-sl>.eyx{padding:0 5px;border-radius:6px;background:var(--color-bg-fill);color:var(--color-text-secondary)}
+.xa-bid.nx .b2{color:var(--color-text-secondary)}
+/* 상세: EY 판정 상자 · 출처 원문 링크 */
+.eyj{background:var(--color-bg-fill);border-radius:12px;padding:12px 14px;margin:4px 0 6px}
+.eyj .r{display:flex;align-items:center;gap:8px;font-size:var(--t7);flex-wrap:wrap}
+.eyj .r>span:not(.bd){color:var(--color-text-secondary);font-weight:600}
+.eyj .r>b{font-weight:700;color:var(--color-text-primary)}
+.kv>b a.lk{display:flex;justify-content:flex-end;align-items:center;gap:2px;margin-top:2px;font-size:var(--t7);font-weight:600;color:var(--color-accent-text)}
+.kv>b a.lk .ms{font-size:var(--t6)}
+.kv>b .ln{display:block;white-space:nowrap}
+.bd.eyn{background:var(--color-bg-card);color:var(--color-text-secondary)}
+@media (min-width:1024px){
+ .ey-bar{display:flex;align-items:center;gap:16px;padding:0 0 20px}
+ .seg{width:320px;flex:none}
+ .ey-note{margin:0;align-items:center}
+ .lr.xa-bid{grid-template-columns:minmax(0,1fr) 132px auto 136px 124px;grid-template-areas:"og sl bd dl am" "tt tt tt tt tt"}
+ .xa-bid .xa-sl{height:20px}
 }
