@@ -2,7 +2,9 @@
    최신 공고(게시일 묶음) · 기관별 · 검색을 그린다. 구현 기준 = 시안 t_7445582f A-compact.
    라우트: #/latest · #/prespec[/<no>] · #/org[/<id>] · #/search[?q=…] · #/bid/<key>
    사전규격(prespecs[])은 '최신 사전규격' 탭에만 — 기관별·검색에는 넣지 않는다(대표님 결정 2026-11-25).
-   D-day는 브라우저가 KST(UTC+9) 기준으로 매번 계산한다. 담당자명·원문(raw)·첨부파일은 다루지 않는다. */
+   D-day는 브라우저가 KST(UTC+9) 기준으로 매번 계산한다. 담당자명·원문(raw)·첨부파일은 다루지 않는다.
+   3단계(C-3, 시안 t_20de06cf · 설계서 §7 S-1~S-10): EY 최상위 필터(새로 열면 'EY 대상', 저장 안 함) · 출처 칩·라벨 ·
+   업권 묶음(meta.sectors) · 상세 판정 상자. 데이터 계약 §8: ey = '대상'|'비대상', source = 'g2b'|'web', menu_path. */
 (function () {
   "use strict";
   // 주제 칩 표시 순서(v2, 10개). bids.json `topics`가 있으면 그것을 우선 쓴다.
@@ -10,17 +12,14 @@
     "유지보수", "운영·위탁", "회선·인프라", "기타"];
   var TOPICS = TOPICS_BUILTIN;
   var STATUS = [{ id: "all", label: "전체" }, { id: "open", label: "진행 중" }, { id: "closed", label: "마감" }, { id: "rev", label: "취소·정정" }];
-  var SECTORS = [
-    { name: "정책·국책은행", ids: ["kdb", "ibk", "kexim", "bok"] },
-    { name: "보증·보험", ids: ["kodit", "hf", "kdic", "kibo"] },
-    { name: "자산관리·서민금융", ids: ["kamco", "kinfa"] },
-    { name: "투자·감독", ids: ["kic", "fss"] }
-  ];
+  // 업권 = 인사 보드(fin-promo-board) 분류·순서 그대로. 기관이 없는 업권은 머리를 숨긴다.
+  var SECTOR_ORDER = ["금융지주", "시중은행", "지방·인터넷", "증권", "생명보험", "손해보험", "저축은행", "카드", "캐피탈", "금고", "금융공기관"];
   var ABBR = { kdb: "산은", ibk: "기은", kexim: "수은", bok: "한은", kdic: "예보", kodit: "신보", kibo: "기보", hf: "주금", kamco: "캠코", kinfa: "서금", kic: "KIC", fss: "금감" };
   var DOW = ["일", "월", "화", "수", "목", "금", "토"];
-  var NOTE = "나라장터(조달청) 공개 공고를 자동 수집해 정리했습니다 · 정확한 내용은 나라장터 원문을 확인해 주세요";
+  var NOTE = "나라장터(조달청)와 은행·상호금융 홈페이지의 공개 공고를 자동 수집해 정리했습니다 · 정확한 내용은 원문을 확인해 주세요";
+  var EY_NOTE = "자동 분류 · 비대상도 꼭 검토하세요";   // S-2: 필터 아래에만, 한 줄
   var D = null, BY = {}, PBY = {}, app = document.getElementById("app"), sheetEl = document.getElementById("sheet");
-  var S = { months: 1, sMonths: 3, st: "all", tp: "", ost: "all", otp: "", sst: "all", q: "", pc: false, ptp: "", base: null, inApp: false };
+  var S = { ey: /[?&]ey=all/.test(location.search) ? "all" : "ey", src: "all", months: 1, sMonths: 3, st: "all", tp: "", ost: "all", otp: "", sst: "all", q: "", pc: false, ptp: "", base: null, inApp: false };
   var mq = window.matchMedia("(min-width:1024px)");
 
   // ── 유틸 ───────────────────────────────────────────────────────
@@ -104,6 +103,11 @@
     return list.filter(function (b) { return info(b, now)[st]; });
   }
   function byTopic(list, tp) { return tp ? list.filter(function (b) { return b.topic === tp; }) : list; }
+  // EY 최상위 필터(S-1·S-7, 기본 EY 대상) — 비대상 판정만 숨긴다(판정값 없음 = 숨기지 않음). 출처 = g2b(나라장터) / web(홈페이지)
+  function isNx(b) { return b.ey === "비대상" || b.ey === false; }
+  function byEy(list) { return S.ey === "ey" ? list.filter(function (b) { return !isNx(b); }) : list; }
+  function bySrc(list) { return !S.src || S.src === "all" ? list : list.filter(function (b) { return (b.source || "g2b") === S.src; }); }
+  function nEy(list) { return list.filter(function (b) { return !isNx(b); }).length; }
   function counts(list, now) {
     var c = { all: list.length, open: 0, closed: 0, rev: 0, cancel: 0, noclose: 0 };
     list.forEach(function (b) {
@@ -129,16 +133,15 @@
     });
     return m;
   }
+  // S-5: 업권 순서 = meta.sectors(인사 보드 순). 기관 없는 업권은 숨기고, 목록 밖 업권은 뒤에 붙인다.
   function sectors() {
-    var seen = {}, out = SECTORS.map(function (s) {
-      var ids = s.ids.filter(function (id) { return D.orgs.some(function (o) { return o.id === id; }); });
-      ids.forEach(function (id) { seen[id] = 1; });
-      return { name: s.name, ids: ids };
-    });
-    var rest = D.orgs.filter(function (o) { return !seen[o.id]; }).map(function (o) { return o.id; });
-    if (rest.length) out.push({ name: "기타 기관", ids: rest });
-    return out.filter(function (s) { return s.ids.length; });
+    var order = ((D.meta && D.meta.sectors) || D.sectors || SECTOR_ORDER).slice();
+    D.orgs.forEach(function (o) { if (order.indexOf(o.sector) < 0) order.push(o.sector); });
+    return order.map(function (n) {
+      return { name: n, ids: D.orgs.filter(function (o) { return o.sector === n; }).map(function (o) { return o.id; }) };
+    }).filter(function (s) { return s.ids.length; });
   }
+  function orgSrcs(id) { var o = D.orgs.filter(function (x) { return x.id === id; })[0]; return o ? o.srcs : ["나라장터"]; }
   function orgName(id) { var o = D.orgs.filter(function (x) { return x.id === id; })[0]; return o ? o.name : id; }
   function orgOrder(id) { for (var i = 0; i < D.orgs.length; i++) if (D.orgs[i].id === id) return i; return 99; }
   function sectorOf(id) { var s = sectors().filter(function (x) { return x.ids.indexOf(id) >= 0; })[0]; return s ? s.name : ""; }
@@ -172,11 +175,30 @@
     (d.bids || []).forEach(function (b) { var t = b.topic || "기타"; if (out.indexOf(t) < 0) out.push(t); });  // 목록 밖 주제도 칩 노출
     return out;
   }
+  function eyBar(all) {
+    var seg = [["ey", "EY 대상", nEy(all)], ["all", "전체", all.length]].map(function (x) {
+      var on = S.ey === x[0];
+      return '<button type="button" role="radio" class="sg tap' + (on ? " on" : "") + '" data-act="ey" data-v="' + x[0] + '" aria-checked="' + on + '">' + x[1] + " <i>" + x[2] + "</i></button>";
+    }).join("");
+    return '<div class="ey-bar"><div class="seg" role="radiogroup" aria-label="EY 대상 필터">' + seg + '</div><p class="ey-note">' + ms("info") + "<span>" + EY_NOTE + "</span></p></div>";
+  }
+  function srcChips(list) {
+    var n = { all: list.length, g2b: 0, web: 0 };
+    list.forEach(function (b) { n[b.source === "web" ? "web" : "g2b"]++; });
+    return '<div class="chips" role="group" aria-label="출처"><span class="lb">출처</span>' + [["all", "전체"], ["g2b", "나라장터"], ["web", "홈페이지"]].map(function (s) {
+      var on = (S.src || "all") === s[0];
+      return '<button type="button" class="c tap' + (on ? " on" : "") + '" data-act="chip" data-k="src" data-v="' + s[0] + '" aria-pressed="' + on + '">' + s[1] + " <i>" + n[s[0]] + "</i></button>";
+    }).join("") + "</div>";
+  }
+  // S-3: 카드 오른쪽 위 라벨 [EY 비대상](전체 보기에서만 보임) + 출처(나라장터/홈페이지). 첫 줄 안 → 카드 높이 그대로
+  function slab(b) {
+    return '<span class="xa-sl">' + (isNx(b) ? '<span class="eyx">EY 비대상</span>' : "") + '<span class="src">' + (b.source === "web" ? "홈페이지" : "나라장터") + "</span></span>";
+  }
   // ListRow(T4) 3영역: left = D-day 배지 · contents = 기관·부서 / 사업명 · right = 마감일시 + 배정(tnum).
   // 배치(모바일 3줄 · PC 2줄)는 CSS grid가 정한다 — A안 4항목·배치 유지.
-  function lrow(cls, href, attr, bd, og, title, dl, am) {
+  function lrow(cls, href, attr, bd, og, title, dl, am, sl) {
     return '<a class="lr xa-bid' + cls + '" href="' + href + '" ' + attr + '><span class="lr-left">' + bd + "</span>" +
-      '<span class="lr-contents">' + og + '<span class="b2">' + title + "</span></span>" +
+      '<span class="lr-contents">' + og + (sl || "") + '<span class="b2">' + title + "</span></span>" +
       '<span class="lr-right">' + dl + am + "</span></a>";
   }
   function card(b, now, q) {
@@ -184,10 +206,10 @@
     if (f.cancel) title = '<s class="cx">' + title + "</s>";
     var og = '<span class="og"><b>' + hl(b.org, q) + "</b>" + (b.dept ? " · " + hl(b.dept, q) : "") + "</span>";
     var am = '<span class="am"><small>배정</small>' + esc(amtShort(b.budget)) + "</span>";
-    return lrow("", "#/bid/" + encodeURIComponent(b.key), 'data-key="' + esc(b.key) + '"', badge(b, now), og, title, dline(b, now), am);
+    return lrow(isNx(b) ? " nx" : "", "#/bid/" + encodeURIComponent(b.key), 'data-key="' + esc(b.key) + '"', badge(b, now), og, title, dline(b, now), am, slab(b));
   }
   // 상태(T5) — Empty: 아이콘 + 제목 + 안내 1줄(필터가 걸려 있으면 [필터 해제]). .a-hint는 빈 상태 표식(시험 호환).
-  var FILTERS = { latest: ["st", "tp"], org: ["ost", "otp"], pre: ["ptp"], search: ["sst"] };
+  var FILTERS = { latest: ["st", "src", "tp"], org: ["ost", "otp"], pre: ["ptp"], search: ["sst"] };
   function filtered(rk) { return (FILTERS[rk] || []).some(function (k) { return S[k] && S[k] !== "all"; }); }
   function empty(title, rk, icon, desc) {
     var on = filtered(rk);
@@ -266,16 +288,18 @@
       ms(S.pc ? "check_box" : "check_box_outline_blank", S.pc) + "마감 포함 <i>" + nClosed + "</i></button></div>";
   }
   function viewPre() {
-    var now = nowKst(), all = inPeriod(D.prespecs, S.months, now), tl = byTopic(all, S.ptp);
+    // 사전규격에는 EY 판정이 없다(§8·E-5) → 판정값이 들어오기 전까지 EY 필터·세그먼트를 적용하지 않는다(선택 상태는 유지).
+    var preEy = D.prespecs.some(function (p) { return p.ey != null; });
+    var now = nowKst(), all0 = inPeriod(D.prespecs, S.months, now), all = preEy ? byEy(all0) : all0, tl = byTopic(all, S.ptp), bar = preEy ? eyBar(all0) : "";
     var nOpen = tl.filter(pOpen).length, nClosed = tl.length - nOpen, allOpen = all.filter(pOpen).length;
     var base = S.pc ? all : all.filter(pOpen), list = byTopic(base, S.ptp), upd = updated();
     var chips = pcChips(nOpen, nClosed) + topicChips(S.ptp, "ptp", base);
     if (!desk()) {
-      return mHead("최신 사전규격", "m", ["게시중 " + allOpen + "건 · 일반용역", upd]) +
+      return mHead("최신 사전규격", "m", ["게시중 " + allOpen + "건 · 일반용역", upd]) + bar +
         '<div class="xa-mc">' + chips + "</div>" + '<div class="xa-ml" data-pre-list>' + pgrouped(list, now) + "</div>" + footer();
     }
     // S-2: 오른쪽 '기관별 게시중' 패널 없이 전체 폭
-    return '<div class="xa-pw">' + pHead("최신 사전규격", "m", [D.orgs.length + "개 기관 · 일반용역 게시중 " + allOpen + "건", upd, "D-day는 의견등록 마감 기준"]) +
+    return bar + '<div class="xa-pw">' + pHead("최신 사전규격", "m", [D.orgs.length + "개 기관 · 일반용역 게시중 " + allOpen + "건", upd, "D-day는 의견등록 마감 기준"]) +
       '<div class="xa-chips">' + chips + '</div><div data-pre-list>' + pgrouped(list, now) + "</div></div>" + footer();
   }
   function pdetail(p) {
@@ -305,26 +329,27 @@
 
   // ── 화면 ───────────────────────────────────────────────────────
   function viewLatest() {
-    var now = nowKst(), all = inPeriod(D.bids, S.months, now);
-    var c = counts(byTopic(all, S.tp), now), list = byStatus(byTopic(all, S.tp), S.st, now);
+    var now = nowKst(), all0 = inPeriod(D.bids, S.months, now), all = byEy(all0), sl = bySrc(all);
+    var c = counts(byTopic(sl, S.tp), now), list = byStatus(byTopic(sl, S.tp), S.st, now);
     var nOrg = D.orgs.length, upd = updated(), today = mmdd(now);
+    var chips = statusChips(c, S.st, "st", true) + srcChips(byStatus(byTopic(all, S.tp), S.st, now)) + topicChips(S.tp, "tp", byStatus(sl, S.st, now));
     if (!desk()) {
-      return mHead("최신 사업공고", "m", [all.length + "건 · 진행 중 " + counts(all, now).open, upd]) +
-        '<div class="xa-mc">' + statusChips(c, S.st, "st", true) + topicChips(S.tp, "tp", byStatus(all, S.st, now)) + "</div>" +
+      return mHead("최신 사업공고", "m", [sl.length + "건 · 진행 중 " + counts(sl, now).open, upd]) + eyBar(all0) +
+        '<div class="xa-mc">' + chips + "</div>" +
         '<div class="xa-ml">' + grouped(list, now, "", "latest") + "</div>" + footer();
     }
     var os = orgStats(all, now), ids = D.orgs.map(function (o) { return o.id; }).sort(function (a, b) {
       return os[b].n - os[a].n || orgOrder(a) - orgOrder(b);
     });
     var top = ids.slice(0, 6), rest = ids.slice(6), restN = rest.reduce(function (s, id) { return s + os[id].n; }, 0);
-    var side = '<aside class="xa-side"><div class="xa-st"><b>기관별 건수</b><small>최근 ' + S.months + "개월</small></div>" +
+    var side = '<aside class="xa-side"><div class="xa-st"><b>기관별 건수</b><small>최근 ' + S.months + "개월" + (S.ey === "ey" ? " · EY 대상" : "") + "</small></div>" +
       top.map(function (id) {
         return '<a class="xa-or' + (os[id].n ? "" : " off") + '" href="#/org/' + id + '"><b>' + esc(orgName(id)) + "</b><span>" + os[id].n + "<small>건</small></span></a>";
       }).join("") +
       (rest.length ? '<a class="xa-or off" href="#/org"><b>외 ' + rest.length + "개 기관</b><span>" + restN + "<small>건</small></span></a>" : "") +
       '<a class="xa-more tap" href="#/org">기관별로 보기</a></aside>';
-    return '<div class="xa-wrap"><div>' + pHead("최신 사업공고", "m", [nOrg + "개 기관 · 일반용역 " + all.length + "건", upd, "D-day는 오늘(" + today + ") 기준"]) +
-      '<div class="xa-chips">' + statusChips(c, S.st, "st", true) + topicChips(S.tp, "tp", byStatus(all, S.st, now)) + "</div>" +
+    return eyBar(all0) + '<div class="xa-wrap"><div>' + pHead("최신 사업공고", "m", [nOrg + "개 기관 · 나라장터 + 홈페이지 " + sl.length + "건", upd, "D-day는 오늘(" + today + ") 기준"]) +
+      '<div class="xa-chips">' + chips + "</div>" +
       grouped(list, now, "", "latest") + "</div>" + side + "</div>" + footer();
   }
   function orgList(all, now, selId) {
@@ -332,13 +357,14 @@
     return '<div class="xa-orgs">' + sectors().map(function (s) {
       var ids = s.ids.slice().sort(function (a, b) { return os[b].n - os[a].n || orgOrder(a) - orgOrder(b); });
       var n = ids.reduce(function (t, id) { return t + os[id].n; }, 0);
-      return '<div class="xa-card"><div class="xa-st"><b>' + esc(s.name) + "</b><small>" + n + "건</small></div>" +
+      var srcs = ["나라장터", "홈페이지"].filter(function (v) { return ids.some(function (id) { return orgSrcs(id).indexOf(v) >= 0; }); }).join("·");
+      return '<div class="xa-card"><div class="xa-st"><b>' + esc(s.name) + "</b><small>" + n + "건 · " + srcs + "</small></div>" +
         ids.map(function (id) {
           var st = os[id], off = !st.n;
           return '<a class="lr xa-co' + (off ? " off" : "") + (id === selId ? " sel" : "") + '" href="#/org/' + id + '"' + (id === selId ? ' aria-current="true"' : "") + ">" +
             '<span class="lr-left xa-av">' + esc(ABBR[id] || orgName(id).slice(0, 2)) + "</span>" +
             '<div class="lr-contents tx"><b>' + esc(orgName(id)) + "</b><span>" +
-            (off ? "최근 " + S.months + "개월 공고 없음" : "진행 중 " + st.open + " · 최근 " + mmdd(st.last) + " 게시") + "</span></div>" +
+            (off ? (S.ey === "ey" ? "EY 대상 공고 없음" : "최근 " + S.months + "개월 공고 없음") : "진행 중 " + st.open + " · 최근 " + mmdd(st.last) + " 게시") + "</span></div>" +
             '<span class="lr-right"><span class="ct">' + st.n + "<small>건</small></span>" + ms("chevron_right") + "</span></a>";
         }).join("") + "</div>";
     }).join("") + "</div>";
@@ -349,16 +375,16 @@
       "</span><span>마감 " + c.closed + "</span>" + (c.cancel ? "<span>취소 " + c.cancel + "</span>" : "") + "</div>";
   }
   function viewOrg(id) {
-    var now = nowKst(), all = inPeriod(D.bids, S.months, now), upd = updated();
+    var now = nowKst(), all0 = inPeriod(D.bids, S.months, now), all = byEy(all0), upd = updated();
     var nSec = sectors().length;
     if (id && !D.orgs.some(function (o) { return o.id === id; })) id = null;
     if (!desk()) {
       if (!id) {
-        return mHead("기관별", "m", [D.orgs.length + "개 기관 · " + all.length + "건", upd]) + orgList(all, now, null) + footer();
+        return mHead("기관별", "m", [D.orgs.length + "개 기관 · " + nSec + "개 업권 · " + all.length + "건", upd]) + eyBar(all0) + orgList(all, now, null) + footer();
       }
       var ol = all.filter(function (b) { return b.org_id === id; });
       var fl = byStatus(byTopic(ol, S.otp), S.ost, now);
-      return '<div class="xa-top"><a class="bk tap" href="#/org">' + ms("arrow_back_ios_new") + "<span>기관별</span></a><span class=\"sp\"></span>" + themeBtn() + "</div>" +
+      return '<div class="xa-top"><a class="bk tap" href="#/org">' + ms("arrow_back_ios_new") + "<span>기관별</span></a><span class=\"sp\"></span>" + themeBtn() + "</div>" + eyBar(all0.filter(function (b) { return b.org_id === id; })) +
         '<div class="xa-oh"><div class="xa-mt"><h1>' + esc(orgName(id)) + "</h1>" + ddBtn("m") + '</div><div class="xa-mm xa-mm-o"><span>' +
         esc(sectorOf(id)) + "</span><span>" + esc(upd) + "</span></div>" + orgSummary(ol, now) + "</div>" +
         '<div class="xa-mc">' + statusChips(null, S.ost, "ost", false) + topicChips(S.otp, "otp", byStatus(ol, S.ost, now)) + "</div>" +
@@ -374,7 +400,7 @@
     }
     var l = all.filter(function (b) { return b.org_id === id; });
     var f2 = byStatus(byTopic(l, S.otp), S.ost, now);
-    return pHead("기관별 사업공고", "m", [D.orgs.length + "개 기관 · " + nSec + "개 업권 · " + all.length + "건", upd]) +
+    return eyBar(all0) + pHead("기관별 사업공고", "m", [D.orgs.length + "개 기관 · " + nSec + "개 업권 · " + all.length + "건", upd]) +
       '<div class="xa-og"><div>' + orgList(all, now, id) + "</div><div>" +
       '<div class="xa-on">' + esc(orgName(id)) + '</div><div class="xa-oh">' + orgSummary(l, now) + "</div>" +
       '<div class="xa-chips">' + statusChips(null, S.ost, "ost", false) + topicChips(S.otp, "otp", byStatus(l, S.ost, now)) + "</div>" +
@@ -383,9 +409,9 @@
   function searchResults() {
     var now = nowKst(), q = S.q.trim();
     if (!q) return '<div class="a-hint st">' + ms("search") + "<b>공고를 찾아보세요</b><p>공고명 · 기관 · 발주부서 · 공고번호로 찾아요</p></div>";
-    var hit = inPeriod(D.bids, S.sMonths, now).filter(function (b) { return match(b, q); });
+    var hit0 = inPeriod(D.bids, S.sMonths, now).filter(function (b) { return match(b, q); }), hit = byEy(hit0);
     var list = byStatus(hit, S.sst, now);
-    return '<div class="xa-ms" data-count="' + list.length + '">‘' + esc(q) + "’ <b>" + list.length + "건</b> · 최근 " + S.sMonths + "개월 · 게시일 최신순</div>" +
+    return eyBar(hit0) + '<div class="xa-ms" data-count="' + list.length + '">‘' + esc(q) + "’ <b>" + list.length + "건</b> · 최근 " + S.sMonths + "개월 · 게시일 최신순</div>" +
       '<div class="xa-ml">' + grouped(list, now, q, "search") + "</div>";
   }
   function viewSearch() {
@@ -403,23 +429,39 @@
 
   // ── 상세(시트·모달) ─────────────────────────────────────────────
   function detail(b) {
-    var now = nowKst(), rel = (b.related || []).map(function (k) { return BY[k] || { key: k }; });
+    var now = nowKst(), f = info(b, now), web = b.source === "web", rel = (b.related || []).map(function (k) { return BY[k] || { key: k }; });
+    var left = b.closes && f.open ? (f.dd <= 0 ? "오늘 마감" : f.dd + "일 남음") : "";
     var hist = [b].concat(rel).map(function (x, i) {
       var cur = i === 0;
       return '<li class="' + (cur ? "" : "o") + '"><i></i><div><b>' + esc(x.key) + (x.status ? " · " + esc(x.status) : "") + "</b>" +
         (cur ? '<span class="bd p">현재</span>' : "") + "<small>" + (x.posted ? esc(mdhm(x.posted)) + " 게시" : "보드 기간 밖 차수") + "</small></div></li>";
     }).join("");
-    var tp = esc(b.topic || "기타") + (b.status && b.status !== "등록공고" ? " · " + esc(b.status) : "");
-    return '<div class="dt-h">' + badge(b, now) + '<span class="tp">' + tp + "</span></div>" +
-      '<h2 class="dt-t">' + (info(b, now).cancel ? '<s class="cx">' + esc(b.title) + "</s>" : esc(b.title)) + "</h2>" +
-      '<div class="kv"><span>발주기관</span><b>' + esc(b.org) + "</b></div>" +
-      '<div class="kv"><span>발주부서</span><b>' + esc(b.dept || "–") + "</b></div>" +
-      '<div class="kv"><span>배정 · 추정</span><b>배정 ' + esc(amtFull(b.budget)) + "<small>추정 " + esc(amtFull(b.est)) + "</small></b></div>" +
+    var kind = b.kind || (web ? "" : "입찰");
+    var tp = (kind ? esc(kind) + " · " : "") + esc(b.topic || "기타") + (b.status && b.status !== "등록공고" ? " · " + esc(b.status) : "");
+    // S-8: 제목 바로 아래 판정 상자(EY 대상 여부 · 판정 사유). 안내문은 목록 필터 아래에만(S-2)
+    var eyOk = !isNx(b);
+    var eyj = '<div class="eyj"><div class="r"><span class="bd ' + (eyOk ? "p" : "eyn") + '">' + (eyOk ? "EY 대상" : "EY 비대상") + "</span><span>판정 사유</span><b>" +
+      esc(b.ey_reason || "–") + "</b></div></div>";
+    // S-10: 직링크가 없는 출처(menu_path)는 링크 대신 메뉴 경로 안내 — [원문 보기↗]는 목록 URL로
+    var site = esc(b.site || (web ? "홈페이지" : "나라장터")) + (b.menu_path ? "<small>" + esc(b.menu_path) + "에서 찾기</small>"
+      : b.url ? '<a class="lk" href="' + esc(b.url) + '" target="_blank" rel="noopener noreferrer">원문 보기' + ms("open_in_new") + "</a>" : "");
+    var money = web ? '<div class="kv"><span>배정예산</span><b>' + esc(amtFull(b.budget)) + (b.budget ? "" : "<small>공고문에 금액 없음</small>") + "</b></div>"
+      : '<div class="kv"><span>배정 · 추정</span><b>배정 ' + esc(amtFull(b.budget)) + "<small>추정 " + esc(amtFull(b.est)) + "</small></b></div>";
+    return '<div class="dt-h">' + badge(b, now) + '<span class="pt">' + (web ? "홈페이지" : "나라장터") + '</span><span class="tp">' + tp + "</span></div>" +
+      '<h2 class="dt-t">' + (f.cancel ? '<s class="cx">' + esc(b.title) + "</s>" : esc(b.title)) + "</h2>" + eyj +
+      '<div class="kv"><span>발주기관</span><b>' + esc(b.org) + "<small>" + esc(b.sector || sectorOf(b.org_id)) + "</small></b></div>" +
+      '<div class="kv"><span>' + (web ? "담당부서" : "발주부서") + "</span><b>" + esc(b.dept || "미표시") + "</b></div>" +
+      '<div class="kv"><span>공고 유형</span><b>' + esc(kind || "–") + "</b></div>" + money +
+      '<div class="kv"><span>마감</span><b>' + esc(b.closes ? mdhm(b.closes) : "마감일 미표시") + (left ? "<small>" + left + "</small>" : "") + "</b></div>" +
+      '<div class="kv"><span>마감 원문</span><b>' + (b.closes_text ? b.closes_text.split(" · ").map(function (t) { return '<span class="ln">' + esc(t) + "</span>"; }).join("") : esc(web ? (b.closes ? "–" : "공고문·첨부에 표기 없음") : "나라장터 입찰마감 일시")) + "</b></div>" +
+      '<div class="kv"><span>사업기간</span><b>' + esc(b.period || "–") + "</b></div>" +
+      '<div class="kv"><span>출처</span><b>' + site + "</b></div>" +
+      '<div class="kv"><span>게시일</span><b>' + esc(mdhm(b.posted) || "–") + "</b></div>" +
       '<div class="kv"><span>낙찰방법</span><b>' + esc(b.award || "–") + "</b></div>" +
-      '<div class="kv"><span>게시 → 마감</span><b>' + esc(mdhm(b.posted) || "–") + " → " + esc(b.closes ? mdhm(b.closes) : "마감일 미표시") + "</b></div>" +
-      '<div class="kv"><span>공고번호</span><b class="num">' + esc(b.key) + "</b></div>" +
-      '<div class="hh">차수 이력 <small>' + (rel.length ? (rel.length + 1) + "건 연결" : "연결된 차수 없음") + '</small></div><ul class="hist">' + hist + "</ul>" +
-      cta(b.key, "공고번호 복사", b.url ? '<a class="btn1 tap" href="' + esc(b.url) + '" target="_blank" rel="noopener noreferrer">나라장터에서 보기 ' + ms("open_in_new") + "</a>" : "");
+      (web ? "" : '<div class="kv"><span>공고번호</span><b class="num">' + esc(b.key) + "</b></div>" +
+        '<div class="hh">차수 이력 <small>' + (rel.length ? (rel.length + 1) + "건 연결" : "연결된 차수 없음") + '</small></div><ul class="hist">' + hist + "</ul>") +
+      (web ? (b.url ? '<div class="cta"><a class="btn1 tap" href="' + esc(b.url) + '" target="_blank" rel="noopener noreferrer">원문 보기 ' + ms("open_in_new") + "</a></div>" : "")
+        : cta(b.key, "공고번호 복사", b.url ? '<a class="btn1 tap" href="' + esc(b.url) + '" target="_blank" rel="noopener noreferrer">나라장터에서 보기 ' + ms("open_in_new") + "</a>" : ""));
   }
   function openDetail(key) {
     var b = BY[key];
@@ -541,6 +583,7 @@
       if (k === "tp" || k === "otp" || k === "ptp") S[k] = S[k] === v ? "" : v; else S[k] = v;
       var y = window.scrollY; render(); window.scrollTo(0, y); return;
     }
+    if (a === "ey") { S.ey = t.getAttribute("data-v"); var y3 = window.scrollY; render(); window.scrollTo(0, y3); return; }
     if (a === "pc") { S.pc = !S.pc; var y2 = window.scrollY; render(); window.scrollTo(0, y2); return; }
     if (a === "clear") { S.q = ""; history.replaceState(null, "", "#/search"); render(); var i = document.getElementById("q"); if (i) i.focus(); return; }
     if (a === "reset") {                          // 빈 결과 [필터 해제] — 그 화면의 상태·주제 필터만 기본값으로
@@ -594,6 +637,7 @@
     }).then(function (d) {
       D = d; D.orgs = D.orgs || []; TOPICS = topicList(D); D.bids = (D.bids || []).slice().sort(function (a, b) { return a.posted < b.posted ? 1 : a.posted > b.posted ? -1 : 0; });
       D.bids.forEach(function (b) { BY[b.key] = b; });
+      normOrgs();
       // 사전규격: 공개일 → 공개일시 → 등록번호 최신순(마감 건은 rls 없음)
       D.prespecs = (D.prespecs || []).slice().sort(function (a, b) {
         var x = (b.posted || "") + "|" + (b.rls || "0") + "|" + b.no, y = (a.posted || "") + "|" + (a.rls || "0") + "|" + a.no;
@@ -606,6 +650,23 @@
       app.removeAttribute("aria-busy");
       try { console.warn("bids.json 불러오기 실패:", e); } catch (x) { /* 무시 */ }
       app.innerHTML = errorBox(errText(e));
+    });
+  }
+  // 기관 목록 보정: orgs[]에 없는 공고 기관을 추가하고, 업권(sector)·출처(srcs)·약칭(abbr)을 공고 값으로 채운다.
+  function normOrgs() {
+    var by = {};
+    D.orgs.forEach(function (o) { by[o.id] = o; o.srcs = []; });
+    D.bids.forEach(function (b) {
+      var o = by[b.org_id];
+      if (!o) { o = by[b.org_id] = { id: b.org_id, name: b.org, srcs: [] }; D.orgs.push(o); }
+      if (!o.sector && b.sector) o.sector = b.sector;
+      var s = b.source === "web" ? "홈페이지" : "나라장터";
+      if (o.srcs.indexOf(s) < 0) o.srcs.push(s);
+    });
+    D.orgs.forEach(function (o) {
+      if (!o.sector) o.sector = "금융공기관";               // 2단계 export(업권 없음) = 나라장터 금융공기관 12곳
+      if (!o.srcs.length) o.srcs.push(o.source === "web" ? "홈페이지" : "나라장터");
+      if (o.abbr) ABBR[o.id] = o.abbr;
     });
   }
   // 오류 원인 한글화(D-T6=A, 인사보드와 같은 규칙): 브라우저 원문은 console.warn으로만, 화면에는 한글 문장.
