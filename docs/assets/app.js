@@ -7,9 +7,9 @@
    업권 묶음(meta.sectors) · 상세 판정 상자. 데이터 계약 §8: ey = '대상'|'비대상', source = 'g2b'|'web', menu_path. */
 (function () {
   "use strict";
-  // 주제 칩 표시 순서(v2, 10개). bids.json `topics`가 있으면 그것을 우선 쓴다.
+  // 주제 칩 표시 순서(v2 + P-3-A 보안, 11개 = fin_bid_watch topics.json display). bids.json `topics`가 있으면 그것을 우선 쓴다.
   var TOPICS_BUILTIN = ["ISP·ISMP·컨설팅", "AI·데이터", "회계·세무자문", "연구용역", "감리", "구축·개발",
-    "유지보수", "운영·위탁", "회선·인프라", "기타"];
+    "유지보수", "운영·위탁", "회선·인프라", "보안", "기타"];
   var TOPICS = TOPICS_BUILTIN;
   var STATUS = [{ id: "all", label: "전체" }, { id: "open", label: "진행 중" }, { id: "closed", label: "마감" }, { id: "rev", label: "취소·정정" }];
   // 업권 = 인사 보드(fin-promo-board) 분류·순서 그대로. 기관이 없는 업권은 머리를 숨긴다.
@@ -564,6 +564,24 @@
   }
 
   // ── 이벤트 ─────────────────────────────────────────────────────
+  // 칩·EY·마감 포함을 눌러 다시 그릴 때: 세로 위치와 칩 줄(가로 스크롤) 위치를 그대로 두고,
+  // 누른 칩 줄(k)의 선택 칩이 줄 밖이면 그 줄만 옮겨 보이게 한다(scrollIntoView inline:'nearest'와 같은 규칙, 세로는 안 움직임).
+  function keepChips(k) {
+    var rows = {}, y = window.scrollY;
+    [].forEach.call(app.querySelectorAll(".chips[aria-label]"), function (g) { rows[g.getAttribute("aria-label")] = g.scrollLeft; });
+    render();
+    window.scrollTo(0, y);
+    [].forEach.call(app.querySelectorAll(".chips[aria-label]"), function (g) {
+      var l = g.getAttribute("aria-label");
+      if (rows[l] != null) g.scrollLeft = rows[l];
+      var on = k && g.querySelector('button[data-k="' + k + '"][aria-pressed="true"]');
+      if (!on || g.scrollWidth <= g.clientWidth) return;
+      var cs = getComputedStyle(g), gr = g.getBoundingClientRect(), r = on.getBoundingClientRect();
+      var pl = parseFloat(cs.paddingLeft) || 0, pr = parseFloat(cs.paddingRight) || 0;  // nearest: 가까운 쪽 끝에 맞춤
+      if (r.left < gr.left + pl) g.scrollLeft -= gr.left + pl - r.left;
+      else if (r.right > gr.right - pr) g.scrollLeft += r.right - (gr.right - pr);
+    });
+  }
   document.addEventListener("click", function (e) {
     var bid = e.target.closest("a.xa-bid");
     if (bid) { S.inApp = true; return; }
@@ -581,10 +599,10 @@
     if (a === "chip") {
       var k = t.getAttribute("data-k"), v = t.getAttribute("data-v");
       if (k === "tp" || k === "otp" || k === "ptp") S[k] = S[k] === v ? "" : v; else S[k] = v;
-      var y = window.scrollY; render(); window.scrollTo(0, y); return;
+      return keepChips(k);
     }
-    if (a === "ey") { S.ey = t.getAttribute("data-v"); var y3 = window.scrollY; render(); window.scrollTo(0, y3); return; }
-    if (a === "pc") { S.pc = !S.pc; var y2 = window.scrollY; render(); window.scrollTo(0, y2); return; }
+    if (a === "ey") { S.ey = t.getAttribute("data-v"); return keepChips(""); }
+    if (a === "pc") { S.pc = !S.pc; return keepChips(""); }
     if (a === "clear") { S.q = ""; history.replaceState(null, "", "#/search"); render(); var i = document.getElementById("q"); if (i) i.focus(); return; }
     if (a === "reset") {                          // 빈 결과 [필터 해제] — 그 화면의 상태·주제 필터만 기본값으로
       (FILTERS[t.getAttribute("data-r")] || []).forEach(function (k) { S[k] = /st$/.test(k) ? "all" : ""; });
