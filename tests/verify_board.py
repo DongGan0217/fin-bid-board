@@ -8,6 +8,8 @@
       + 사전규격 탭(t_63a567e3): 게시중 수 = status '게시중' 수 · 마감 포함(3개월) = prespecs 전체 수 ·
       기관별/검색 화면 사전규격 0건 · 상세 S-1(링크 버튼 / 링크 없을 때 안내) · PC S-2(오른쪽 패널 없음) ·
       하단 탭바 ① 대비 실측 ≥ 시안 값 · app.css 새 HEX 0(2b-T부터 DESIGN.md 토큰 집합 기준, main 대비는 참고값).
+      + 주제 칩(t_f91c0c80): 칩 수 = topics 수(11) · 건수/클릭 = 화면 EY 선택(대상·전체 두 모드) 기준 · 0건 칩은 데이터에서 찾음 ·
+      모바일 칩 줄 가로 스크롤 유지(보안·기타 선택 후 칩이 화면 안). --docs로 다른 docs 폴더(전후 비교)를 띄울 수 있다.
 """
 import argparse
 import calendar
@@ -30,7 +32,7 @@ VIEWS = {"m": {"width": 390, "height": 844}, "pc": {"width": 1280, "height": 840
 # '나라장터'는 3단계(C-3, 시안 t_20de06cf S-3)부터 카드 오른쪽 위 출처 라벨로 표시하므로 금지어에서 뺀다.
 CARD_BANNED = ["추정", "낙찰", "게시", "공고번호", "R26BK", "정정공고", "재등록", "담당"]
 BUILTIN_TOPICS = ["ISP·ISMP·컨설팅", "AI·데이터", "회계·세무자문", "연구용역", "감리", "구축·개발",
-                  "유지보수", "운영·위탁", "회선·인프라", "기타"]
+                  "유지보수", "운영·위탁", "회선·인프라", "보안", "기타"]
 
 
 def cutoff(today, months):
@@ -239,25 +241,103 @@ def chip_state(pg):
     }""")
 
 
-def topic_checks(pg, base, data, a, vname, res):
-    """주제 칩 v2: 표시 순서·건수(0건 포함)·클릭 필터·줄바꿈/잘림 + 내장 목록 폴백."""
+def ey_mode(pg):
+    """화면의 현재 EY 선택(세그먼트 on) — 'ey'(EY 대상) | 'all'(전체)."""
+    return pg.evaluate("(document.querySelector('#app .seg .sg.on')||{dataset:{}}).dataset.v || null")
+
+
+def set_ey(pg, mode):
+    if ey_mode(pg) != mode:
+        pg.click('#app .seg [data-act="ey"][data-v="%s"]' % mode)
+        pg.wait_for_timeout(120)
+    return ey_mode(pg)
+
+
+def topic_want(data, mode, today, months=3):
+    """칩 건수 기대값 = 기간(게시일 ≥ N개월 전) · EY 선택(대상 = '비대상' 판정 제외) · 상태 전체 · 출처 전체 기준 주제별 수."""
     from collections import Counter
+    c = cutoff(today, months)
+    bids = [b for b in data["bids"] if (b.get("posted") or "")[:10] >= c]
+    if mode == "ey":
+        bids = [b for b in bids if not (b.get("ey") == "비대상" or b.get("ey") is False)]
+    return Counter(b.get("topic") or "기타" for b in bids)
+
+
+def chip_keep_check(pg, base, a, vname, scheme, res, want_order):
+    """주제 칩 줄 가로 스크롤 유지(t_f91c0c80): 칩을 눌러 다시 그린 뒤 선택 칩이 줄·화면 안에 있는지. 두 EY 모드 × 뒤쪽 칩(보안·기타)."""
+    out = {}
+    targets = [t for t in ("보안", "기타") if t in want_order]
+    for mode in ("ey", "all"):
+        for t in targets:
+            pg.goto(base + "?keep=%s#/latest" % mode, wait_until="networkidle")
+            pg.wait_for_function("document.querySelector('#app .a-hint, #app .xa-bid') !== null")
+            set_ey(pg, mode)
+            pg.evaluate("document.fonts.ready")
+            pg.evaluate("document.querySelector('#app .chips[aria-label=\"주제\"]').scrollLeft = 0")
+            sel = '#app .chips[aria-label="주제"] button[data-v="%s"]' % t
+            pg.click(sel)                            # Playwright가 칩을 줄 안으로 스크롤한 뒤 누름 → 다시 그려도 그 위치가 남아야 함
+            pg.wait_for_timeout(150)
+            info = pg.evaluate("""(sel) => { const b = document.querySelector(sel), g = b.closest('.chips');
+              const r = b.getBoundingClientRect(), gr = g.getBoundingClientRect();
+              return {pressed: b.getAttribute('aria-pressed'), scrollLeft: Math.round(g.scrollLeft),
+                      inRow: r.left >= gr.left - 1 && r.right <= gr.right + 1, inView: r.left >= 0 && r.right <= innerWidth + 1}; }""", sel)
+            info["ok"] = info["pressed"] == "true" and info["inRow"] and info["inView"]
+            out["%s-%s" % (mode, t)] = info
+            if t == "보안":
+                shot = os.path.join(a.out, "%s%s-%s-chip-keep-%s-sec.png" % (a.prefix, vname, scheme, mode))
+                pg.screenshot(path=shot, full_page=False)
+                res["shots"].append(shot)
+    out["ok"] = bool(targets) and all(v["ok"] for v in out.values())
+    return out
+
+
+def topic_checks(pg, base, data, a, vname, res):
+    """주제 칩 v2(+P-3-A 보안 11개): 표시 순서·건수(0건 포함)·클릭 필터·줄바꿈/잘림 + 내장 목록 폴백.
+    3단계 기본 필터 'EY 대상'(S-7) 반영: 칩 건수는 화면의 현재 EY 선택 기준이며, 대상·전체 두 모드를 모두 검사한다.
+    0건 칩은 고정 주제가 아니라 모드별 데이터에서 0건인 주제를 찾아 검사한다(없으면 None = 해당 없음)."""
     out = {}
     want_order = data.get("topics") or []
+    today = datetime.date.today()
     pg.goto(base + "#/latest", wait_until="networkidle")
-    pg.wait_for_selector("#app .xa-bid")
+    pg.wait_for_function("document.querySelector('#app .a-hint, #app .xa-bid') !== null")
+    out["ey_default"] = ey_mode(pg)                  # S-7: 새로 열면 'EY 대상'
     pg.click("#app .dd")
     pg.click("#sheet .opt[data-m='3']")            # 3개월 = export 전체
     pg.wait_for_timeout(200)
     pg.evaluate("document.fonts.ready")
     st = chip_state(pg)
     row, chips = st[-1], st[:-1]
-    want_n = Counter(b["topic"] for b in data["bids"])
     out["labels"] = [c["label"] for c in chips]
-    out["counts"] = {c["label"]: c["n"] for c in chips}
-    out["order_ok"] = out["labels"] == want_order and len(chips) == 10
-    out["counts_ok"] = all(c["n"] == want_n.get(c["label"], 0) for c in chips)
-    out["ai_zero_chip"] = out["counts"].get("AI·데이터") == 0
+    out["order_ok"] = out["labels"] == want_order and len(chips) == len(want_order)
+    out["modes"] = {}
+    for mode in ("ey", "all"):
+        cur = set_ey(pg, mode)
+        want_n = topic_want(data, cur, today)
+        cs = chip_state(pg)[:-1]
+        m = {"ey_on": cur, "counts": {c["label"]: c["n"] for c in cs}}
+        m["counts_ok"] = cur == mode and all(c["n"] == want_n.get(c["label"], 0) for c in cs)
+        zero = [t for t in want_order if want_n.get(t, 0) == 0]
+        m["zero_topics"] = zero
+        m["zero_chip"] = all(m["counts"].get(t) == 0 for t in zero) if zero else None
+        clicks, hints = {}, {}
+        for t in want_order:                         # 칩 클릭 → 카드 수 = 칩 건수(0건이면 빈 상태 안내)
+            pg.click('#app .chips[aria-label="주제"] button[data-v="%s"]' % t)
+            pg.wait_for_timeout(80)
+            clicks[t] = pg.locator("#app .xa-bid").count()
+            if t in zero:
+                hints[t] = pg.locator("#app .a-hint").count() == 1
+            pg.click('#app .chips[aria-label="주제"] button[data-v="%s"]' % t)   # 해제
+            pg.wait_for_timeout(80)
+        m["clicks"] = clicks
+        m["click_counts_ok"] = all(clicks[t] == want_n.get(t, 0) for t in want_order)
+        m["zero_empty_hint"] = all(hints.values()) if zero else None
+        m["ok"] = m["counts_ok"] and m["click_counts_ok"] and m["zero_chip"] is not False and m["zero_empty_hint"] is not False
+        out["modes"][mode] = m
+    out["counts_ok"] = all(m["counts_ok"] for m in out["modes"].values())
+    out["click_counts_ok"] = all(m["click_counts_ok"] for m in out["modes"].values())
+    out["zero_chip"] = all(m["zero_chip"] is not False for m in out["modes"].values())
+    out["zero_empty_hint"] = all(m["zero_empty_hint"] is not False for m in out["modes"].values())
+    set_ey(pg, "ey")
     out["text_clipped"] = [c["label"] for c in chips if c["textClipped"]]
     out["rows"] = len({c["top"] for c in chips})
     out["row_scroll"] = {"scrollW": row["scrollW"], "clientW": row["clientW"]}
@@ -274,28 +354,18 @@ def topic_checks(pg, base, data, a, vname, res):
         res["shots"].append(shot)
     else:
         out["all_inside_row"] = all(c["insideRow"] for c in chips)
-    clicks = {}
-    for t in want_order:                             # 칩 클릭 → 카드 수 = 칩 건수
-        pg.click('#app .chips[aria-label="주제"] button[data-v="%s"]' % t)
-        pg.wait_for_timeout(80)
-        clicks[t] = pg.locator("#app .xa-bid").count()
-        if t == "AI·데이터":
-            out["ai_empty_hint"] = pg.locator("#app .a-hint").count() == 1
-        pg.click('#app .chips[aria-label="주제"] button[data-v="%s"]' % t)   # 해제
-        pg.wait_for_timeout(80)
-    out["click_counts_ok"] = all(clicks[t] == want_n.get(t, 0) for t in want_order)
-    # 폴백: topics 없는 bids.json → 내장 10개
+    # 폴백: topics 없는 bids.json → 내장 11개
     d2 = dict(data)
     d2.pop("topics", None)
     pg.route("**/data/bids.json", lambda r: r.fulfill(status=200, content_type="application/json",
                                                        body=json.dumps(d2, ensure_ascii=False)))
     pg.goto(base + "?fb=1#/latest", wait_until="networkidle")
-    pg.wait_for_selector("#app .xa-bid")
+    pg.wait_for_function("document.querySelector('#app .a-hint, #app .xa-bid') !== null")
     out["fallback_labels_ok"] = [c["label"] for c in chip_state(pg)[:-1]] == BUILTIN_TOPICS
     pg.unroute("**/data/bids.json")
-    ok_keys = ["order_ok", "counts_ok", "ai_zero_chip", "click_counts_ok", "fallback_labels_ok", "ai_empty_hint"]
+    ok_keys = ["order_ok", "counts_ok", "zero_chip", "click_counts_ok", "fallback_labels_ok", "zero_empty_hint"]
     ok_keys.append("last_chip_visible_after_scroll" if vname == "m" else "all_inside_row")
-    out["ok"] = all(out.get(k) for k in ok_keys) and not out["text_clipped"]
+    out["ok"] = all(out.get(k) for k in ok_keys) and not out["text_clipped"] and out["ey_default"] == "ey"
     return out
 
 
@@ -304,7 +374,11 @@ def main():
     ap.add_argument("--db", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--prefix", default="")
+    ap.add_argument("--docs", default=None, help="다른 docs 폴더(전후 비교용, 기본 = 저장소 docs/)")
     a = ap.parse_args()
+    if a.docs:
+        global DOCS
+        DOCS = os.path.abspath(a.docs)
     os.makedirs(a.out, exist_ok=True)
     data = json.load(open(os.path.join(DOCS, "data", "bids.json"), encoding="utf-8"))
     n_bids = len(data["bids"])
@@ -313,7 +387,7 @@ def main():
     bid_key = ismp[-1]["key"] if ismp else data["bids"][0]["key"]
     srv, base = serve()
     res = {"base": base, "bids_json": n_bids, "console_errors": [], "routes": {}, "shots": [], "checks": {},
-           "topic_checks": {}, "prespec_checks": {}, "hex": hex_check()}
+           "topic_checks": {}, "chip_keep": {}, "prespec_checks": {}, "hex": hex_check()}
     today = datetime.date.today()
     res["checks"]["ismp_db"] = db_count(a.db, "ISMP", today)
 
@@ -396,6 +470,8 @@ def main():
                     shot = os.path.join(a.out, "%s%s-light-latest-full.png" % (a.prefix, vname))
                     pg.screenshot(path=shot, full_page=True)
                     res["shots"].append(shot)
+                if vname == "m":
+                    res["chip_keep"]["%s-%s" % (vname, scheme)] = chip_keep_check(pg, base, a, vname, scheme, res, data.get("topics") or [])
                 pgp = newpage()
                 res["prespec_checks"]["%s-%s" % (vname, scheme)] = prespec_checks(pgp, newpage, base, data, a, vname, scheme, res)
                 pgp.close()
@@ -417,6 +493,7 @@ def main():
         "robots_meta": sorted({v.get("robots") for v in r.values() if "robots" in v}),
         "bid_key": bid_key, "bid_key_in_data": bid_key in keys,
         "topic_checks_ok": all(v.get("ok") for v in res["topic_checks"].values()) and len(res["topic_checks"]) == 2,
+        "chip_keep_ok": all(v.get("ok") for v in res["chip_keep"].values()) and len(res["chip_keep"]) == 2,
         "prespec_checks_ok": all(v.get("ok") for v in res["prespec_checks"].values()) and len(res["prespec_checks"]) == 4,
         "prespec_counts": {k: [v["open_default_1m"], v["open_json"], v["with_closed_3m"], v["json_total"]]
                            for k, v in res["prespec_checks"].items()},
