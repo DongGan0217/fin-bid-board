@@ -110,6 +110,13 @@ s.cx{color:var(--color-text-tertiary);text-decoration-thickness:1.5px}
 /* 칩 */
 .chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
+/* 1024 미만 + 마우스·트랙패드(t_42e1825e): 얇은 가로 스크롤 막대(기존 토큰 --color-handle, 새 HEX 0). 터치 화면·1024+ 는 그대로(숨김) */
+@media (max-width:1023.98px) and (hover:hover) and (pointer:fine){
+ .chips{scrollbar-width:thin;scrollbar-color:var(--color-handle) transparent}
+ #app .chips{padding-bottom:6px}/* 막대가 칩을 덮지 않게(.xa-mc .chips 의 padding 단축 속성보다 우선) */
+ .chips::-webkit-scrollbar{display:block;height:6px;background:transparent}
+ .chips::-webkit-scrollbar-thumb{background:var(--color-handle);border-radius:9999px}
+}
 .chips>.c{flex:none;height:36px;padding:0 14px;border-radius:9999px;background:var(--color-bg-card);color:var(--color-text-secondary);font-size:var(--t6);font-weight:600;display:flex;align-items:center;gap:4px;white-space:nowrap}
 .chips>.c.on{background:var(--color-bg-inverse);color:var(--color-text-inverse)}
 .chips>.c i{font-style:normal;font-weight:500;font-size:var(--c1)}

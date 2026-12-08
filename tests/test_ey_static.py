@@ -39,7 +39,7 @@ class EyBoardStaticTest(unittest.TestCase):
 
     def test_cache_bust_bumped(self):
         v = re.findall(r"app\.(?:css|js)\?v=(\w+)", HTML)
-        self.assertEqual(v, ["20261204p34", "20261204p34"])
+        self.assertEqual(v, ["20261208pcs", "20261208pcs"])   # t_42e1825e PC 칩 줄 스크롤
 
     def test_fixture_follows_contract(self):
         with open(FIX, encoding="utf-8") as f:
