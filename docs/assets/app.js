@@ -525,6 +525,7 @@
     else if (r.v === "search") { S.q = r.q; app.innerHTML = viewSearch(); }
     else app.innerHTML = viewLatest();
     setTabs(r.v);
+    bindChipWheel();
     var g = document.getElementById("gnb-q");
     if (g && document.activeElement !== g) g.value = r.v === "search" ? S.q : "";
     document.title = (r.v === "prespec" ? "최신 사전규격 · " : r.v === "org" && r.id ? orgName(r.id) + " · " : r.v === "search" && S.q ? "‘" + S.q + "’ 검색 · " : "") + "금융권 사업공고 보드";
@@ -582,6 +583,32 @@
       else if (r.right > gr.right - pr) g.scrollLeft += r.right - (gr.right - pr);
     });
   }
+  // 마우스·트랙패드(pointer:fine) 칩 줄(t_42e1825e): 세로 휠 → 가로 스크롤. 가로로 더 갈 수 없으면(양 끝·넘침 없음) 막지 않아 페이지가 스크롤된다.
+  // 칩 줄에만 non-passive로 붙인다(문서 전체 휠은 passive 그대로). 터치 화면에는 붙이지 않는다.
+  var fine = window.matchMedia("(hover:hover) and (pointer:fine)");
+  function chipWheel(e) {
+    var g = e.currentTarget;
+    if (e.ctrlKey || !fine.matches || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;   // 확대·가로 제스처는 브라우저 기본
+    var max = g.scrollWidth - g.clientWidth;
+    if (max <= 0) return;
+    var d = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? g.clientWidth : 1);
+    if ((d < 0 && g.scrollLeft <= 0) || (d > 0 && g.scrollLeft >= max - 1)) return;
+    e.preventDefault();
+    g.scrollLeft += d;
+  }
+  function bindChipWheel() {
+    if (!fine.matches) return;
+    [].forEach.call(app.querySelectorAll(".chips"), function (g) {
+      if (!g._wheel) { g.addEventListener("wheel", chipWheel, { passive: false }); g._wheel = true; }
+    });
+  }
+  // 키보드 Tab으로 칩에 오면 그 칩을 줄 안으로(nearest). 마우스 클릭 포커스(:focus-visible 아님)는 건드리지 않아 keepChips 규칙만 적용된다.
+  document.addEventListener("focusin", function (e) {
+    var b = e.target;
+    if (!b.closest || !b.closest(".chips")) return;
+    try { if (!b.matches(":focus-visible")) return; } catch (x) { /* :focus-visible 미지원 = 그대로 진행 */ }
+    try { b.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch (x) { /* 무시 */ }
+  });
   document.addEventListener("click", function (e) {
     var bid = e.target.closest("a.xa-bid");
     if (bid) { S.inApp = true; return; }
